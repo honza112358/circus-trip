@@ -6,6 +6,51 @@
   const TYPES = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg'};
   const MAX = 50 * 1024 * 1024;
 
+  // ---------- the owner's one-tap link ----------
+  // The link ends in #k=<key>. Browsers never send that part to a server. It is taken out of the
+  // address at once and kept for this tab only until the trip is open.
+  const LINK = PRE + 'link';
+  const takeKey = () => {
+    if (!location.hash.startsWith('#k=')) return false;
+    sessionStorage.setItem(LINK, location.hash.slice(3));
+    history.replaceState(null, '', location.pathname);
+    return true;
+  };
+  const linked = takeKey();
+  // Reloaded by an update that a link in another window started (sw.js): that window goes first.
+  const giveWay = !linked && new URLSearchParams(location.search).has('v');
+  if (giveWay) history.replaceState(null, '', location.pathname); // an ordinary window again from the next load
+  // The link tapped while this tab is already open.
+  window.addEventListener('hashchange', () => { if (takeKey()) location.reload(); });
+  // Resolves to the unlocked trip file. Errors: 'key' = the link is wrong, anything else = not reachable.
+  const linkTrip = async () => {
+    const text = sessionStorage.getItem(LINK) || '';
+    if (!/^[A-Za-z0-9_-]{43}$/.test(text)) throw new Error('key');
+    const r = await fetch('trip.bin', {cache: 'no-store'});
+    if (!r.ok) throw new Error('http ' + r.status);
+    const data = new Uint8Array(await r.arrayBuffer());
+    const raw = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    try {
+      return new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: data.slice(0, 12)}, key, data.slice(12)));
+    } catch (e) {
+      throw new Error('key');
+    }
+  };
+
+  // ---------- Home screen ----------
+  // Chrome offers the install once; it is kept for the app's own button.
+  let offer = null, onOffer = () => {};
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; onOffer(true); });
+  window.addEventListener('appinstalled', () => { offer = null; onOffer(false); });
+  const watchInstall = (f) => { onOffer = f; f(!!offer); };
+  const install = async () => {
+    const e = offer;
+    offer = null; // an offer works only once
+    onOffer(false);
+    await e?.prompt();
+  };
+
   // ---------- one active window ----------
   // The newest window takes the lock; the older one stops, so it can never save old data, undo a
   // deletion whose file is gone, or tidy away a ticket the other window is adding.
@@ -25,11 +70,16 @@
     b.style.cssText = 'font:inherit;padding:14px 28px;border:0;border-radius:99px;background:#006B68;color:#fff';
     b.onclick = () => location.reload();
     d.append(p, b);
-    document.body.appendChild(d);
+    if (document.body) document.body.appendChild(d);
+    else window.addEventListener('DOMContentLoaded', () => document.body.appendChild(d));
   };
   const own = new Promise((ok) => {
     if (!navigator.locks) return ok(true);
-    navigator.locks.request('circus-trip', {steal: true}, () => { ok(true); return new Promise(() => {}); }).catch(stop);
+    navigator.locks.request('circus-trip', giveWay ? {ifAvailable: true} : {steal: true}, (lock) => {
+      if (!lock) stop();
+      ok(true);
+      return lock ? new Promise(() => {}) : undefined;
+    }).catch(stop);
   });
 
   // ---------- tickets ----------
@@ -127,21 +177,22 @@
   // ---------- PDF pages (Mozilla PDF.js, stored with the app) ----------
   let pdfLib;
   let open = {name: null, doc: null};
-  const pdf = async (name) => {
+  const openPdf = async (data) => {
     pdfLib ??= import(new URL('pdfjs/pdf.min.mjs', document.baseURI).href).then((m) => {
       m.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.mjs', document.baseURI).href;
       return m;
     });
-    const m = await pdfLib;
+    return (await pdfLib).getDocument({
+      data,
+      standardFontDataUrl: new URL('pdfjs/standard_fonts/', document.baseURI).href,
+      wasmUrl: new URL('pdfjs/wasm/', document.baseURI).href,
+      isEvalSupported: false,
+      enableXfa: false,
+    }).promise;
+  };
+  const pdf = async (name) => {
     if (open.name !== name) {
-      const task = m.getDocument({
-        data: (await getDoc(name)).slice(),
-        standardFontDataUrl: new URL('pdfjs/standard_fonts/', document.baseURI).href,
-        wasmUrl: new URL('pdfjs/wasm/', document.baseURI).href,
-        isEvalSupported: false,
-        enableXfa: false,
-      });
-      const doc = await task.promise;
+      const doc = await openPdf((await getDoc(name)).slice());
       open.doc?.loadingTask.destroy();
       open = {name, doc};
     }
@@ -160,6 +211,47 @@
     canvas.width = canvas.height = 0;
     if (!blob) throw new Error('memory');
     return new Uint8Array(await blob.arrayBuffer());
+  };
+
+  // ---------- notes: the words of a text or PDF file ----------
+  const MAX_NOTES = 200000;
+  const wordsOf = async (f) => {
+    if (f.size > MAX) throw new Error('size');
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let text;
+    if (typeOf(bytes) === TYPES.pdf) {
+      const doc = await openPdf(bytes);
+      const pages = [];
+      for (let n = 1; n <= Math.min(doc.numPages, 60); n++) {
+        const c = await (await doc.getPage(n)).getTextContent();
+        pages.push(c.items.map((x) => (x.str ?? '') + (x.hasEOL ? '\n' : '')).join(''));
+      }
+      doc.loadingTask.destroy();
+      text = pages.join('\n');
+    } else {
+      text = new TextDecoder('utf-8', {fatal: true}).decode(bytes); // a photo or a Word file is not text
+      if (text.includes('\0')) throw new Error('type');
+    }
+    if (!text.trim()) throw new Error('empty');
+    return text.slice(0, MAX_NOTES);
+  };
+  const pickNotes = async () => {
+    const f = await choose('');
+    return f ? wordsOf(f) : null;
+  };
+  // What Android's Share sent here: the service worker (sw.js) put it in this device's cache.
+  const takeShared = async () => {
+    if (!new URLSearchParams(location.search).has('shared')) return null;
+    history.replaceState(null, '', location.pathname);
+    const box = await caches.open('circus-shared');
+    const keys = await box.keys();
+    const parts = [];
+    for (const k of keys) {
+      const f = await (await box.match(k)).blob();
+      await box.delete(k);
+      try { parts.push(await wordsOf(f)); } catch (e) { /* a photo: the page says what to do */ }
+    }
+    return parts.join('\n').slice(0, MAX_NOTES);
   };
 
   // ---------- the plan (localStorage) ----------
@@ -203,6 +295,9 @@
   window.circusTrip = {
     putDoc, getDoc, listDocs, pickDoc, pickText, download, pdfPages, pdfPage, read, write, drop, share, openUrl, keep, sha,
     own: () => own,
+    hasLink: () => sessionStorage.getItem(LINK) !== null,
+    linkDone: () => sessionStorage.removeItem(LINK),
+    linkTrip, watchInstall, install, pickNotes, takeShared,
     deleteDoc: (name) => run('readwrite', (s) => s.delete(name)).then(() => true),
     offlineReady: () => offline,
   };
