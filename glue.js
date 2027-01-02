@@ -287,13 +287,33 @@
     a.remove();
   };
 
+  // ---------- Claude inside the app ----------
+  // The only other address this page may talk to. The person's own key stays in this browser (localStorage).
+  // Returns "<status> <body>"; 0 = no connection.
+  const ai = async (what, body, key) => {
+    if (what !== 'messages' && what !== 'models') return '400 ';
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/' + what, {
+        method: body ? 'POST' : 'GET', body: body || undefined, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+        signal: AbortSignal.timeout(240000),
+        headers: {
+          'content-type': 'application/json', 'x-api-key': key || read('ai') || '', 'anthropic-version': '2026-10-21',
+          'anthropic-dangerous-direct-browser-access': 'true', ...(body ? {'anthropic-beta': 'server-side-fallback-2026-07-01'} : {}),
+        },
+      });
+      return r.status + ' ' + await r.text();
+    } catch (e) {
+      return '0 ';
+    }
+  };
+
   const keep = async () => (await navigator.storage?.persist?.()) ?? false;
   const offline = 'serviceWorker' in navigator
     ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => true, () => false)
     : Promise.resolve(false);
 
   window.circusTrip = {
-    putDoc, getDoc, listDocs, pickDoc, pickText, download, pdfPages, pdfPage, read, write, drop, share, openUrl, keep, sha,
+    putDoc, getDoc, listDocs, pickDoc, pickText, download, pdfPages, pdfPage, read, write, drop, share, openUrl, ai, keep, sha,
     own: () => own,
     hasLink: () => sessionStorage.getItem(LINK) !== null,
     linkDone: () => sessionStorage.removeItem(LINK),
