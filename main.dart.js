@@ -57727,7 +57727,7 @@ $.c8().sp(this.a.c.aJK())},
 E(a){return new A.nJ($.c8(),new A.aQg(this),null,null,t.Pd)}}
 A.aQg.prototype={
 $3(a,b,c){var s=b===B.Q?B.CA:B.CB,r=A.b5_(B.aK).a5H(B.N2),q=A.b5_(B.aC).a5H(B.N2),p=this.a.a.c
-return new A.t8(new A.MU(p,A.bkf(),null),new A.aQf(),"CIRCUS Trip",r,q,s,B.a26,B.a5g,!1,null)},
+return new A.t8(new A.MU(p,A.bkf(),null),new A.aQf(),"Circus CTRL",r,q,s,B.a26,B.a5g,!1,null)},
 $S:534}
 A.aQf.prototype={
 $2(a,b){var s=A.ai(a,null,t.l).w.a5y(!0)
@@ -132294,7 +132294,7 @@ B.aka=new A.x(!0,B.aw,null,".AppleSystemUIFont",null,null,null,null,null,null,nu
 B.akw=new A.x(!0,B.p,null,".AppleSystemUIFont",null,null,null,null,null,null,null,null,null,null,null,null,null,B.n,null,null,null,"blackRedwoodCity labelMedium",null,null,null,null)
 B.ahE=new A.x(!0,B.p,null,".AppleSystemUIFont",null,null,null,null,null,null,null,null,null,null,null,null,null,B.n,null,null,null,"blackRedwoodCity labelSmall",null,null,null,null)
 B.alD=new A.eG(B.ajp,B.ail,B.ajq,B.ajR,B.ai2,B.aia,B.aiE,B.ajM,B.aiQ,B.akd,B.ahw,B.ahP,B.aka,B.akw,B.ahE)
-B.alE=new A.yM("CIRCUS Trip",null,null,null,null,null,null,null,null,null,null)
+B.alE=new A.yM("Circus CTRL",null,null,null,null,null,null,null,null,null,null)
 B.atm=new A.ax_(0,"system")
 B.aaQ=new A.f(0.056,0.024)
 B.ab4=new A.f(0.108,0.3085)

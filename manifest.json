@@ -1,6 +1,6 @@
 {
-  "name": "CIRCUS Trip",
-  "short_name": "Trip",
+  "name": "Circus CTRL",
+  "short_name": "Circus CTRL",
   "description": "A private trip plan and tickets, kept on this device.",
   "id": "./",
   "start_url": "./",
